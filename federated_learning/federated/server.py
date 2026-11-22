@@ -76,6 +76,11 @@ def run_federated_training(
     global_model: nn.Module | None = None,
 ):
     """Run the FedAvg training loop for a configurable experiment."""
+    if getattr(config, 'gradient_method', 'backprop') == 'zo':
+        from .zo_server import run_zo_federated_training
+        return run_zo_federated_training(
+            train_loader_factory, val_loader, config, output_dir, global_model,
+        )
     device = _resolve_device(config.device)
     output_dir = Path(output_dir or config.output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)

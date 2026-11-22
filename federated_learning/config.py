@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import math
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -18,6 +19,15 @@ class ExperimentConfig:
     lr: float = 0.01
     momentum: float = 0.9
     optimizer: str = 'sgd'
+    gradient_method: str = 'backprop'
+    zo_mu: float = 0.01
+    zo_lr_decay: float = 0.5
+    zo_mu_decay: float = 0.25
+    zo_weighting: str = 'uniform_sum'
+    zo_quantization_bits: int = 0
+    zo_packet_loss: float = 0.0
+    zo_tx_j_per_bit: float | None = None
+    zo_rx_j_per_bit: float | None = None
     distribution: str = 'iid'
     dirichlet_alpha: float = 0.5
     client_fraction: float = 1.0
@@ -54,6 +64,29 @@ class ExperimentConfig:
             raise ValueError('momentum must be in [0,1).')
         if self.optimizer.lower() not in {'sgd', 'adam'}:
             raise ValueError("optimizer must be 'sgd' or 'adam'.")
+        if self.gradient_method not in {'backprop', 'zo'}:
+            raise ValueError("gradient_method must be 'backprop' or 'zo'.")
+        if self.gradient_method == 'zo' and self.optimizer.lower() != 'sgd':
+            raise ValueError('Shared-direction ZO uses the paper gradient-descent update; choose optimizer=sgd.')
+        for name in ('zo_mu', 'zo_lr_decay', 'zo_mu_decay', 'zo_packet_loss',
+                     'zo_tx_j_per_bit', 'zo_rx_j_per_bit'):
+            value = getattr(self, name)
+            if value is None and name in {'zo_tx_j_per_bit', 'zo_rx_j_per_bit'}:
+                continue
+            if isinstance(value, bool) or not isinstance(value, (float, int)) or not math.isfinite(value):
+                raise ValueError(f'{name} must be a finite number.')
+            if value < 0 or (name == 'zo_mu' and value == 0):
+                raise ValueError(f'{name} must be {"positive" if name == "zo_mu" else "nonnegative"}.')
+        if self.zo_packet_loss > 1:
+            raise ValueError('zo_packet_loss must be in [0, 1].')
+        if type(self.zo_quantization_bits) is not int or self.zo_quantization_bits not in {0, *range(2, 17)}:
+            raise ValueError('zo_quantization_bits must be 0 (disabled) or an integer in [2, 16].')
+        if self.zo_weighting not in {'uniform_sum', 'sample_mean'}:
+            raise ValueError("zo_weighting must be 'uniform_sum' or 'sample_mean'.")
+        if (self.zo_tx_j_per_bit is None) != (self.zo_rx_j_per_bit is None):
+            raise ValueError('Supply both zo_tx_j_per_bit and zo_rx_j_per_bit, or neither.')
+        if self.gradient_method == 'zo' and not math.isfinite(self.lr):
+            raise ValueError('ZO lr must be finite and positive.')
         if self.distribution not in {'iid', 'non_iid'}:
             raise ValueError("distribution must be 'iid' or 'non_iid'.")
         if not (0 < self.client_fraction <= 1):
@@ -97,6 +130,18 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument('--lr', type=float, default=0.01)
     parser.add_argument('--momentum', type=float, default=0.9)
     parser.add_argument('--optimizer', type=str, default='sgd', choices=['sgd', 'adam'])
+    parser.add_argument('--gradient_method', choices=['backprop', 'zo'],
+                        help='Local backpropagation/FedAvg (default), or synchronized scalar-communication ZO.')
+    parser.add_argument('--zo_mu', type=float, help='Initial ZO perturbation size (default: 0.01).')
+    parser.add_argument('--zo_lr_decay', type=float, help='ZO learning-rate decay exponent (default: 0.5).')
+    parser.add_argument('--zo_mu_decay', type=float, help='ZO perturbation decay exponent (default: 0.25).')
+    parser.add_argument('--zo_weighting', choices=['uniform_sum', 'sample_mean'],
+                        help='Paper client-sum objective (default), or sample-weighted mean adaptation.')
+    parser.add_argument('--zo_quantization_bits', type=int,
+                        help='Stochastic scalar mantissa bits: 0 disables; otherwise 2..16.')
+    parser.add_argument('--zo_packet_loss', type=float, help='Independent uplink drop probability (default: 0).')
+    parser.add_argument('--zo_tx_j_per_bit', type=float, help='Optional client transmission energy coefficient.')
+    parser.add_argument('--zo_rx_j_per_bit', type=float, help='Optional client reception energy coefficient.')
     parser.add_argument('--distribution', type=str, default='iid', choices=['iid', 'non_iid'])
     parser.add_argument('--dirichlet_alpha', type=float, default=0.5)
     parser.add_argument('--client_fraction', type=float, default=1.0)

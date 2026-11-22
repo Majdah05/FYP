@@ -46,16 +46,22 @@ def run_centralized_baseline(config, data_bundle, output_dir: Path):
     device = config.device
     if device == 'auto':
         device = 'cuda' if torch.cuda.is_available() else 'cpu'
-    trainer = CentralizedTrainer(
-        model=model,
-        device=device,
-        optimizer_name=config.optimizer,
-        lr=config.lr,
-        momentum=config.momentum,
-    )
-    epochs = centralized_epoch_budget(config)
-    result = trainer.train(data_bundle['train_loader'], data_bundle['val_loader'], epochs=epochs)
-    test_metrics = evaluate_model(result['model'], data_bundle['test_loader'], device=str(trainer.device))
+    if getattr(config, 'gradient_method', 'backprop') == 'zo':
+        from federated_learning.training.zo import train_centralized_zo
+        result = train_centralized_zo(
+            model, data_bundle['train_loader'], data_bundle['val_loader'], config, device,
+        )
+    else:
+        trainer = CentralizedTrainer(
+            model=model,
+            device=device,
+            optimizer_name=config.optimizer,
+            lr=config.lr,
+            momentum=config.momentum,
+        )
+        epochs = centralized_epoch_budget(config)
+        result = trainer.train(data_bundle['train_loader'], data_bundle['val_loader'], epochs=epochs)
+    test_metrics = evaluate_model(result['model'], data_bundle['test_loader'], device=device)
     test_metrics['dataset'] = config.dataset
     save_json({
         'config': config.__dict__,

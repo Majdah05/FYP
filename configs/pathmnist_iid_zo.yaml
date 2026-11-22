@@ -1,0 +1,23 @@
+dataset: pathmnist
+model: cnn
+gradient_method: zo
+optimizer: sgd
+aggregation: plaintext
+num_clients: 3
+rounds: 400
+batch_size: 32
+client_fraction: 1.0
+distribution: iid
+dirichlet_alpha: 0.5
+# Untuned starting values for the CNN; choose settings using validation data.
+lr: 0.005
+zo_mu: 0.01
+zo_lr_decay: 0.5
+zo_mu_decay: 0.25
+zo_weighting: uniform_sum
+zo_quantization_bits: 0
+zo_packet_loss: 0.0
+seed: 42
+device: auto
+output_dir: results/zo_iid
+save_checkpoints: true

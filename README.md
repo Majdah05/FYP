@@ -40,6 +40,44 @@ python main.py --dataset pathmnist --num_clients 10 --rounds 50 --local_epochs 5
 
 The code uses a global model, randomly or Dirichlet-partitioned client data, local client updates, and FedAvg aggregation.
 
+### Shared-direction ZO with scalar communication
+
+Training and encryption can be selected independently:
+
+```bash
+# Original backpropagation + SGD, without or with CKKS
+python main.py --optimizer sgd --aggregation plaintext
+python main.py --optimizer sgd --aggregation ckks
+
+# Scalar-communication ZO, without or with CKKS
+python main.py --gradient_method zo --aggregation plaintext --lr 0.005
+python main.py --gradient_method zo --aggregation ckks --lr 0.005
+```
+
+The CKKS commands require `requirements-he.txt`. Existing commands and YAML
+files default to backpropagation. In ZO mode, all clients start with the same
+model and regenerate a shared random direction from the experiment seed and
+round number. Selected clients evaluate two perturbed losses and send one scalar
+loss difference. With CKKS, this scalar is encrypted using the existing backend.
+The aggregate scalar is broadcast to every client, which applies the same update.
+Full model weights are distributed once during setup, rather than every ZO round.
+
+ZO uses one minibatch per selected client and one synchronized gradient-descent
+update per round. `local_epochs` and `momentum` apply to backpropagation only;
+Adam remains available in backpropagation mode. The ZO centralized comparison
+uses a matched scheduled minibatch-query budget instead of full-data epochs.
+
+```bash
+python main.py --config configs/pathmnist_iid_zo.yaml
+python main.py --config configs/pathmnist_iid_zo.yaml --aggregation ckks
+
+# Optional stochastic quantization and simulated uplink packet loss
+python main.py --config configs/pathmnist_iid_zo.yaml --zo_quantization_bits 8 --zo_packet_loss 0.1
+```
+
+These are starting settings, not tuned PathMNIST results. See
+[the ZO protocol, paper adaptations, communication metrics, and energy estimates](docs/zo_scalar_protocol.md).
+
 ## 5. Configurations
 
 A YAML config can be used as a base and CLI flags override it:
